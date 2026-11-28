@@ -22,7 +22,7 @@ Then import the module in `build.zig`. airdb exposes `-Drelease` (a bool), not
 builds Debug.
 
 ```zig
-const airdb = b.dependency("airdb", .{ .target = target, .release = optimize != .Debug });
+const airdb = b.dependency("airdb", .{ .target = target, .release = optimize != .debug });
 exe.root_module.addImport("airdb", airdb.module("airdb"));
 ```
 

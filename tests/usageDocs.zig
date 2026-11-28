@@ -134,3 +134,34 @@ test "the package version is 0.1.0 everywhere it is reported" {
         try testing.expect(std.mem.indexOf(u8, stability, "`build.zig.zon` reports version 0.1.0") != null);
     }
 }
+
+fn countNeedle(source: []const u8, needle: []const u8) usize {
+    var count: usize = 0;
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, source, cursor, needle)) |at| {
+        count += 1;
+        cursor = at + needle.len;
+    }
+    return count;
+}
+
+test "usage example tests call run()" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const source = try readRequired(arena, "tests/usageExample.zig");
+    try testing.expect(std.mem.indexOf(
+        u8,
+        source,
+        "test \"the documented Zig usage example opens a database, writes, reads and queries\"",
+    ) != null);
+    try testing.expect(std.mem.indexOf(
+        u8,
+        source,
+        "test \"run() is invoked and returns the first object key\"",
+    ) != null);
+    // `_ = &run` compiles the function but does not call it. Both tests must
+    // contain a real `try run(` call.
+    try testing.expectEqual(@as(usize, 2), countNeedle(source, "try run("));
+}
