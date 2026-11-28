@@ -17,10 +17,12 @@ zig fetch --save https://github.com/DeveloperBeau/AirDB/archive/refs/tags/v0.1.0
 `zig fetch` writes the dependency entry and fills in the hash. Do not write
 the hash by hand.
 
-Then import the module in `build.zig`:
+Then import the module in `build.zig`. airdb exposes `-Drelease` (a bool), not
+`-Doptimize`. When `.release` is true it builds ReleaseSafe. When false it
+builds Debug.
 
 ```zig
-const airdb = b.dependency("airdb", .{ .target = target, .optimize = optimize });
+const airdb = b.dependency("airdb", .{ .target = target, .release = optimize != .Debug });
 exe.root_module.addImport("airdb", airdb.module("airdb"));
 ```
 
@@ -93,7 +95,8 @@ try airdb.query.where(
 
 The Zig snippets above are the body of `run` in
 [tests/usageExample.zig](../tests/usageExample.zig). The test suite compiles
-and runs it, so they cannot drift from the API.
+and runs it, and a second test checks each line of these snippets against
+`run`, so they cannot drift from the API.
 
 ## Use from C
 

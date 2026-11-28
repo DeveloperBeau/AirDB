@@ -53,6 +53,19 @@ pub fn build(b: *std.Build) void {
     const public_api_tests = b.addTest(.{ .root_module = public_api_mod });
     const run_public_api = b.addRunArtifact(public_api_tests);
 
+    // The documented usage example. It imports only the public module.
+    const usage_mod = b.createModule(.{
+        .root_source_file = b.path("tests/usageExample.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "airdb", .module = mod },
+        },
+    });
+    const usage_tests = b.addTest(.{ .name = "usageExample", .root_module = usage_mod });
+    const run_usage = b.addRunArtifact(usage_tests);
+
     const run_lib = b.addRunArtifact(lib_tests);
     const run_int = b.addRunArtifact(int_tests);
 
@@ -60,6 +73,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_lib.step);
     test_step.dependOn(&run_int.step);
     test_step.dependOn(&run_public_api.step);
+    test_step.dependOn(&run_usage.step);
 
     // Inward-dependency architecture test. It reads src/ at run time, so it runs
     // from the repo root and is never cached.
@@ -73,6 +87,20 @@ pub fn build(b: *std.Build) void {
     run_arch.setCwd(b.path("."));
     run_arch.has_side_effects = true;
     test_step.dependOn(&run_arch.step);
+
+    // Checks the documented snippets against the usage example and pins the
+    // version. It reads repo files at run time, so it runs from the repo root
+    // and is never cached.
+    const docs_mod = b.createModule(.{
+        .root_source_file = b.path("tests/usageDocs.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const docs_tests = b.addTest(.{ .name = "usageDocs", .root_module = docs_mod });
+    const run_docs = b.addRunArtifact(docs_tests);
+    run_docs.setCwd(b.path("."));
+    run_docs.has_side_effects = true;
+    test_step.dependOn(&run_docs.step);
 
     // Standalone performance harness. Not part of `test` so CI stays fast.
     const bench_mod = b.createModule(.{

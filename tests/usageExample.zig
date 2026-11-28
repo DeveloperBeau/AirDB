@@ -7,7 +7,7 @@ const Io = std.Io;
 
 /// Creates a database at `path`, stores one row, reads it back, runs a query,
 /// and returns the object key the query matched.
-fn run(allocator: std.mem.Allocator, path: []const u8) !u64 {
+pub fn run(allocator: std.mem.Allocator, path: []const u8) !u64 {
     var database = try airdb.Database.create(allocator, path);
     defer database.deinit();
 
@@ -21,6 +21,7 @@ fn run(allocator: std.mem.Allocator, path: []const u8) !u64 {
     })).directoryReference;
     writeTransaction.setRoot(directoryReference, .typeDirectory);
     _ = try writeTransaction.commit(); // durable here
+    try testing.expectEqual(airdb.RootKind.typeDirectory, database.activeRootKind);
 
     var readTransaction = try database.beginRead();
     defer readTransaction.end();
@@ -55,4 +56,15 @@ test "the documented Zig usage example opens a database, writes, reads and queri
     const matchedKey = try run(testing.allocator, path);
     // The first object stored in a type gets object key 0.
     try testing.expectEqual(@as(u64, 0), matchedKey);
+}
+
+test "run() is invoked and returns the first object key" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var pathBuffer: [Io.Dir.max_path_bytes]u8 = undefined;
+    const pathLen = try tmp.dir.realPath(testing.io, &pathBuffer);
+    const path = try std.fs.path.join(testing.allocator, &.{ pathBuffer[0..pathLen], "second.airdb" });
+    defer testing.allocator.free(path);
+
+    try testing.expectEqual(@as(u64, 0), try run(testing.allocator, path));
 }
