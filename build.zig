@@ -108,6 +108,25 @@ pub fn build(b: *std.Build) void {
     };
     test_step.dependOn(&run_fixture.step);
 
+    // Proves the package-root pin fires: a wrong -Dpackage_root must be
+    // rejected even when the exported set is exactly {"airdb"}.
+    const wrong_root = std.fs.path.resolve(b.graph.arena, &.{ cwd, "tests" }) catch
+        @panic("wrong package root");
+    const run_wrong_root = blk: {
+        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+        run.setName("check exported modules rejects wrong package root");
+        run.setCwd(b.path("tests/exportedModules"));
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local-wrong-root" }));
+        run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global-wrong-root" }));
+        run.addArg(b.fmt("-Dpackage_root={s}", .{wrong_root}));
+        run.expectExitCode(1);
+        // Path-free substring: Windows may differ in separators or CRLF after the phrase.
+        run.expectStdErrMatch("airdb dependency is not the package under test");
+        run.has_side_effects = true;
+        break :blk run;
+    };
+    test_step.dependOn(&run_wrong_root.step);
+
     // Standalone performance harness. Not part of `test` so CI stays fast.
     const bench_mod = b.createModule(.{
         .root_source_file = b.path("bench/main.zig"),
