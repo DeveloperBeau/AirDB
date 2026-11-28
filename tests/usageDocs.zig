@@ -12,12 +12,19 @@ const Allocator = std.mem.Allocator;
 
 const max_file_bytes = 1 << 20;
 
+/// Drops carriage returns so Windows checkouts (CRLF) match the LF sources.
+fn stripCr(allocator: Allocator, source: []const u8) ![]u8 {
+    if (std.mem.indexOfScalar(u8, source, '\r') == null) return try allocator.dupe(u8, source);
+    return std.mem.replaceOwned(u8, allocator, source, "\r", "");
+}
+
 fn readOptional(allocator: Allocator, path: []const u8) !?[]u8 {
     const cwd = std.Io.Dir.cwd();
-    return cwd.readFileAlloc(testing.io, path, allocator, .limited(max_file_bytes)) catch |err| switch (err) {
-        error.FileNotFound => null,
-        else => err,
+    const raw = cwd.readFileAlloc(testing.io, path, allocator, .limited(max_file_bytes)) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
     };
+    return try stripCr(allocator, raw);
 }
 
 fn readRequired(allocator: Allocator, path: []const u8) ![]u8 {
@@ -36,7 +43,8 @@ fn normalise(line: []const u8) []const u8 {
 const LineSet = std.StringHashMapUnmanaged(void);
 
 /// Collects the normalised lines of `run` in the usage example.
-fn runLines(arena: Allocator, source: []const u8) !LineSet {
+fn runLines(arena: Allocator, source_raw: []const u8) !LineSet {
+    const source = try stripCr(arena, source_raw);
     const start_marker = "pub fn run(";
     const start = std.mem.indexOf(u8, source, start_marker) orelse return error.RunNotFound;
     const end = std.mem.indexOfPos(u8, source, start, "\n}\n") orelse return error.RunNotFound;
@@ -63,7 +71,8 @@ fn runLines(arena: Allocator, source: []const u8) !LineSet {
 /// Checks every Zig fence in `markdown` against `allowed`. Returns how many
 /// fences were checked. A fence that mentions `b.dependency` is build.zig
 /// consumer code and is skipped.
-fn checkFences(allowed: LineSet, markdown: []const u8, name: []const u8) !usize {
+fn checkFences(allocator: Allocator, allowed: LineSet, markdown_raw: []const u8, name: []const u8) !usize {
+    const markdown = try stripCr(allocator, markdown_raw);
     var checked: usize = 0;
     var cursor: usize = 0;
     while (std.mem.indexOfPos(u8, markdown, cursor, "```zig\n")) |open| {
@@ -99,11 +108,11 @@ test "documented Zig snippets match run() in the usage example" {
     const allowed = try runLines(arena, example);
 
     const readme = try readRequired(arena, "README.md");
-    const readme_fences = try checkFences(allowed, readme, "README.md");
+    const readme_fences = try checkFences(arena, allowed, readme, "README.md");
     try testing.expect(readme_fences >= 1);
 
     if (try readOptional(arena, "docs/usage.md")) |usage| {
-        const usage_fences = try checkFences(allowed, usage, "docs/usage.md");
+        const usage_fences = try checkFences(arena, allowed, usage, "docs/usage.md");
         // create/open, write, read and query.
         try testing.expect(usage_fences >= 4);
     }
@@ -164,4 +173,25 @@ test "usage example tests call run()" {
     // `_ = &run` compiles the function but does not call it. Both tests must
     // contain a real `try run(` call.
     try testing.expectEqual(@as(usize, 2), countNeedle(source, "try run("));
+}
+
+fn withCrlf(allocator: Allocator, source: []const u8) ![]u8 {
+    return std.mem.replaceOwned(u8, allocator, source, "\n", "\r\n");
+}
+
+test "snippet matching accepts CRLF line endings" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const example = try withCrlf(arena, try readRequired(arena, "tests/usageExample.zig"));
+    const allowed = try runLines(arena, example);
+
+    const readme = try withCrlf(arena, try readRequired(arena, "README.md"));
+    try testing.expect((try checkFences(arena, allowed, readme, "README.md")) >= 1);
+
+    if (try readOptional(arena, "docs/usage.md")) |usage_lf| {
+        const usage = try withCrlf(arena, usage_lf);
+        try testing.expect((try checkFences(arena, allowed, usage, "docs/usage.md")) >= 4);
+    }
 }
