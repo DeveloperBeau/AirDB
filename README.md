@@ -108,14 +108,14 @@ airdb_close(database);
 
 - [docs/usage.md](docs/usage.md): adding the package, and Zig and C usage
 - [CHANGELOG.md](CHANGELOG.md): release notes
-- [docs/architecture.md](docs/architecture.md) — layers, commit protocol,
+- [docs/architecture.md](docs/architecture.md): layers, commit protocol,
   MVCC and space reclamation, compaction
-- [docs/features.md](docs/features.md) — the full feature surface with code
+- [docs/features.md](docs/features.md): the full feature surface with code
   pointers
-- [docs/format.md](docs/format.md) — on-disk layout
-- [docs/benchmarks.md](docs/benchmarks.md) — how to run the suite and current
+- [docs/format.md](docs/format.md): on-disk layout
+- [docs/benchmarks.md](docs/benchmarks.md): how to run the suite and current
   numbers
-- [docs/limits.md](docs/limits.md) — the honest list: threading contract,
+- [docs/limits.md](docs/limits.md): the honest list: threading contract,
   single-writer model, format caveats
 - [standards.md](standards.md): engineering standards
 - [Documentation/README.md](Documentation/README.md): engineering index
