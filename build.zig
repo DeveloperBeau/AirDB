@@ -91,15 +91,18 @@ pub fn build(b: *std.Build) void {
     // Checks the documented snippets against the usage example and pins the
     // version. It reads repo files at run time, so it runs from the repo root
     // and is never cached.
-    const docs_mod = b.createModule(.{
-        .root_source_file = b.path("tests/usageDocs.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const docs_tests = b.addTest(.{ .name = "usageDocs", .root_module = docs_mod });
-    const run_docs = b.addRunArtifact(docs_tests);
-    run_docs.setCwd(b.path("."));
-    run_docs.has_side_effects = true;
+    const run_docs = blk: {
+        const docs_mod = b.createModule(.{
+            .root_source_file = b.path("tests/usageDocs.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        const docs_tests = b.addTest(.{ .name = "usageDocs", .root_module = docs_mod });
+        const run = b.addRunArtifact(docs_tests);
+        run.setCwd(b.path("."));
+        run.has_side_effects = true;
+        break :blk run;
+    };
     test_step.dependOn(&run_docs.step);
 
     // Standalone performance harness. Not part of `test` so CI stays fast.
