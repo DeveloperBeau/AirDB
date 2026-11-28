@@ -85,15 +85,15 @@ pub fn build(b: *std.Build) void {
         run.setCwd(b.path("tests/exportedModules"));
         run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local" }));
         run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global" }));
-        // The consumer pins its airdb dependency to the tree this build runs in.
-        run.setEnvironmentVariable("AIRDB_PACKAGE_ROOT", cwd);
+        // Hashed into the consumer configure cache, unlike an environment variable.
+        run.addArg(b.fmt("-Dpackage_root={s}", .{cwd}));
         run.has_side_effects = true;
         break :blk run;
     };
     test_step.dependOn(&run_exports.step);
 
     // Negative fixture: a package exporting {airdb, extra} must be rejected by
-    // the same checker. It runs without AIRDB_PACKAGE_ROOT (a different tree by
+    // the same checker. It is not given -Dpackage_root (a different tree by
     // design) so only the exact-set assertion can make it fail.
     const run_fixture = blk: {
         const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "-Dpackage=fixture_extra" });

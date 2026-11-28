@@ -49,11 +49,13 @@ pub fn build(b: *std.Build) void {
 // The consumer's airdb dependency (zon path "../..") must be the same tree the
 // parent `zig build test` runs in, which may be a paths-only packaging copy.
 fn pinPackageRoot(b: *std.Build, dep: *std.Build.Dependency) void {
-    const expected_raw = b.graph.environ_map.get("AIRDB_PACKAGE_ROOT") orelse
-        fail("AIRDB_PACKAGE_ROOT is not set; the exported-module check must be run by `zig build test`");
+    // -Dpackage_root is part of the configure hash, so a stale cache cannot
+    // hide a changed package root. An environment variable would not be hashed.
+    const expected_raw = b.option([]const u8, "package_root", "Path of the package under test") orelse
+        fail("-Dpackage_root is required when checking the airdb package; run this check from zig build test");
     const actual_raw = dep.builder.root.toString(b.allocator) catch @panic("OOM");
-    const expected = realPath(b, expected_raw);
-    const actual = realPath(b, actual_raw);
+    const expected = resolvedPath(b, expected_raw);
+    const actual = resolvedPath(b, actual_raw);
     const same = if (@import("builtin").os.tag == .windows)
         std.ascii.eqlIgnoreCase(expected, actual)
     else
@@ -67,16 +69,9 @@ fn pinPackageRoot(b: *std.Build, dep: *std.Build.Dependency) void {
     }
 }
 
-fn realPath(b: *std.Build, path: []const u8) []const u8 {
+fn resolvedPath(b: *std.Build, path: []const u8) []const u8 {
     const cwd = std.process.currentPathAlloc(b.graph.io, b.allocator) catch @panic("cwd");
-    const abs = std.fs.path.resolve(b.allocator, &.{ cwd, path }) catch @panic("OOM");
-    return std.Io.Dir.realPathFileAbsoluteAlloc(b.graph.io, abs, b.allocator) catch |err|
-        failFmt("cannot resolve {s}: {t}", .{ abs, err });
-}
-
-fn failFmt(comptime fmt: []const u8, args: anytype) noreturn {
-    std.debug.print(fmt ++ "\n", args);
-    std.process.exit(1);
+    return std.fs.path.resolve(b.allocator, &.{ cwd, path }) catch @panic("OOM");
 }
 
 fn fail(msg: []const u8) noreturn {
