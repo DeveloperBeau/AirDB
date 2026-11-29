@@ -74,6 +74,78 @@ pub fn build(b: *std.Build) void {
     run_arch.has_side_effects = true;
     test_step.dependOn(&run_arch.step);
 
+    // Exported-module check: an out-of-tree consumer asserts the package
+    // exposes only "airdb". Its own build runs with private cache dirs.
+    const cwd = std.process.currentPathAlloc(b.graph.io, b.graph.arena) catch @panic("cwd");
+    const check_dir = std.fs.path.resolve(b.graph.arena, &.{ cwd, "tests/exportedModules" }) catch
+        @panic("exportedModules path");
+    const run_exports = blk: {
+        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+        run.setName("check exported modules");
+        run.setCwd(b.path("tests/exportedModules"));
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local" }));
+        run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global" }));
+        // Hashed into the consumer configure cache, unlike an environment variable.
+        run.addArg(b.fmt("-Dpackage_root={s}", .{cwd}));
+        run.has_side_effects = true;
+        break :blk run;
+    };
+    test_step.dependOn(&run_exports.step);
+
+    // Negative fixture: a package exporting {airdb, extra} must be rejected by
+    // the same checker. It is not given -Dpackage_root (a different tree by
+    // design) so only the exact-set assertion can make it fail.
+    const run_fixture = blk: {
+        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "-Dpackage=fixture_extra" });
+        run.setName("check exported modules rejects extra module");
+        run.setCwd(b.path("tests/exportedModules"));
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local-fixture" }));
+        run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global-fixture" }));
+        run.expectExitCode(1);
+        run.expectStdErrMatch("airdb must export exactly {\"airdb\"}; exported modules: {airdb, extra}");
+        run.has_side_effects = true;
+        break :blk run;
+    };
+    test_step.dependOn(&run_fixture.step);
+
+    // Proves the package-root pin fires: a wrong -Dpackage_root must be
+    // rejected even when the exported set is exactly {"airdb"}.
+    const wrong_root = std.fs.path.resolve(b.graph.arena, &.{ cwd, "tests" }) catch
+        @panic("wrong package root");
+    const run_wrong_root = blk: {
+        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+        run.setName("check exported modules rejects wrong package root");
+        run.setCwd(b.path("tests/exportedModules"));
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local-wrong-root" }));
+        run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global-wrong-root" }));
+        run.addArg(b.fmt("-Dpackage_root={s}", .{wrong_root}));
+        run.expectExitCode(1);
+        // Path-free substring: Windows may differ in separators or CRLF after the phrase.
+        run.expectStdErrMatch("airdb dependency is not the package under test");
+        run.has_side_effects = true;
+        break :blk run;
+    };
+    test_step.dependOn(&run_wrong_root.step);
+
+    // Proves the pin is equality, not a prefix match: a -Dpackage_root that is
+    // a strict prefix of the dependency path must still be rejected.
+    const prefix_root = std.fs.path.resolve(b.graph.arena, &.{ cwd, ".." }) catch
+        @panic("prefix package root");
+    const run_prefix_root = blk: {
+        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+        run.setName("check exported modules rejects prefix package root");
+        run.setCwd(b.path("tests/exportedModules"));
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local-prefix-root" }));
+        run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global-prefix-root" }));
+        run.addArg(b.fmt("-Dpackage_root={s}", .{prefix_root}));
+        run.expectExitCode(1);
+        // Path-free substring: Windows may differ in separators or CRLF after the phrase.
+        run.expectStdErrMatch("airdb dependency is not the package under test");
+        run.has_side_effects = true;
+        break :blk run;
+    };
+    test_step.dependOn(&run_prefix_root.step);
+
     // Standalone performance harness. Not part of `test` so CI stays fast.
     const bench_mod = b.createModule(.{
         .root_source_file = b.path("bench/main.zig"),
