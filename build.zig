@@ -127,6 +127,25 @@ pub fn build(b: *std.Build) void {
     };
     test_step.dependOn(&run_wrong_root.step);
 
+    // Proves the pin is equality, not a prefix match: a -Dpackage_root that is
+    // a strict prefix of the dependency path must still be rejected.
+    const prefix_root = std.fs.path.resolve(b.graph.arena, &.{ cwd, ".." }) catch
+        @panic("prefix package root");
+    const run_prefix_root = blk: {
+        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+        run.setName("check exported modules rejects prefix package root");
+        run.setCwd(b.path("tests/exportedModules"));
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "local-prefix-root" }));
+        run.setEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR", b.pathJoin(&.{ check_dir, ".zig-cache", "global-prefix-root" }));
+        run.addArg(b.fmt("-Dpackage_root={s}", .{prefix_root}));
+        run.expectExitCode(1);
+        // Path-free substring: Windows may differ in separators or CRLF after the phrase.
+        run.expectStdErrMatch("airdb dependency is not the package under test");
+        run.has_side_effects = true;
+        break :blk run;
+    };
+    test_step.dependOn(&run_prefix_root.step);
+
     // Standalone performance harness. Not part of `test` so CI stays fast.
     const bench_mod = b.createModule(.{
         .root_source_file = b.path("bench/main.zig"),
